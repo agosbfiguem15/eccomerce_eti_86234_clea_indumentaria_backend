@@ -22,6 +22,7 @@ El servidor proporciona una API REST conectada a MongoDB Atlas, con autenticaci�
 - Dotenv
 - Cors
 - Nodemon
+- Axios
 
 ## Funcionalidades
 
@@ -61,9 +62,9 @@ Crear un archivo `.env` en la raíz del proyecto y configurar las siguientes var
 | PORT | Puerto del servidor |
 | MONGODB_URI | Cadena de conexión a MongoDB Atlas |
 | JWT_SECRET | Clave secreta para generar tokens |
-| CLOUDINARY_CLOUD_NAME | Nombre de la cuenta de Cloudinary |
-| CLOUDINARY_API_KEY | Clave de API de Cloudinary |
-| CLOUDINARY_API_SECRET | Clave secreta de Cloudinary |
+| CLOUDINARY_CLOUD_NAME | ur7kfkyh |
+| CLOUDINARY_API_KEY | 785795973163423 |
+| CLOUDINARY_API_SECRET | Jz3uRKeIOzHUtXonnmtkHiraC1o |
 | MP_ACCESS_TOKEN | Access Token de Mercado Pago |
 | FRONTEND_URL | URL del frontend |
 
@@ -98,8 +99,8 @@ El archivo `.env` no debe publicarse en GitHub, ya que contiene información con
 | POST | /categories | Crear categoría |
 | GET | /orders | Obtener órdenes |
 | POST | /orders | Crear orden |
-| POST | /orders/payment/:paymentId | Verificar pago |
-| POST | /payment/create-preference | Generar preferencia de pago |
+| GET | /orders/payment/:id | Verificar estado del pago |
+| POST | /payment/create-preference | Generar orden de pago en Mercado Pago |
 | POST | /payment/webhook | Recibir notificaciones de Mercado Pago |
 | POST | /contacts | Registrar mensaje de contacto |
 
@@ -114,13 +115,20 @@ Estas cuentas están destinadas exclusivamente a la evaluación del proyecto.
 
 ## Integración con Mercado Pago
 
-La aplicación utiliza Mercado Pago Checkout Pro en un entorno de prueba.
+La aplicación utiliza Mercado Pago Checkout Pro mediante la API de Orders (`/v1/orders`) en un entorno de prueba.
 
-El backend genera una preferencia de pago a partir de los productos seleccionados, validando previamente los precios, las cantidades y el stock disponible en la base de datos.
+El backend genera una orden de pago a partir de los productos seleccionados, incluyendo sus nombres, cantidades y precios, validando previamente el importe total y el stock disponible en la base de datos.
 
-Una vez aprobado el pago, el backend permite verificar su estado, actualizar la orden y descontar el stock correspondiente, evitando que una misma operación genere descuentos duplicados.
+El usuario es redirigido a Mercado Pago para realizar el pago. Una vez finalizado, regresa al frontend, donde se verifica el estado de la operación.
 
-Actualmente, en el entorno local, la verificación del pago puede realizarse manualmente mediante su identificador. El retorno automático y la recepción externa de notificaciones mediante webhook requieren completar la configuración de una URL pública.
+La aplicación contempla tres resultados de pago:
+- Pago aprobado.
+- Pago rechazado.
+- Pago pendiente.
+
+Cuando el pago es aprobado, el backend actualiza la orden y descuenta el stock mediante transacciones de MongoDB, evitando descuentos duplicados.
+
+El backend también dispone de un endpoint webhook para recibir notificaciones de Mercado Pago. Su funcionamiento fue probado mediante solicitudes simuladas en el entorno local. La recepción de notificaciones externas requiere una URL pública.
 
 ## Seguridad
 

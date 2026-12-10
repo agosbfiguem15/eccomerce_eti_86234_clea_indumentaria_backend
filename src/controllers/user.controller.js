@@ -161,6 +161,14 @@ export async function getUsers(req, res) {
 export async function updateUser(req, res) {
   try {
     const { id } = req.params;
+
+    if (id !== String(req.user._id) && req.user.role !== "admin") {
+      return res.status(403).send({
+        success: false,
+        message: "No tienes permiso para actualizar este usuario"
+      });
+    }
+
     const {
       name,
       email,
@@ -183,7 +191,7 @@ export async function updateUser(req, res) {
     if (password !== undefined && password !== "") {
 
       if (typeof password !== "string" ||
-          !/^(?=.*[A-Z])(?=.*[a-z])(?=.*[0-9])[A-Za-z0-9]{6,100}$/.test(password)) {
+        !/^(?=.*[A-Z])(?=.*[a-z])(?=.*[0-9])[A-Za-z0-9]{6,100}$/.test(password)) {
         return res.status(400).send({
           success: false,
           message: "La contraseña debe tener entre 6 y 100 caracteres, una mayúscula, una minúscula y un número"
@@ -221,7 +229,7 @@ export async function updateUser(req, res) {
     }
 
     if (error.name === "ValidationError" ||
-        error.name === "CastError") {
+      error.name === "CastError") {
       return res.status(400).send({
         success: false,
         message: "Error de validación"

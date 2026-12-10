@@ -58,6 +58,12 @@ const orderSchema = new Schema({
     enum: ["pending", "approved", "rejected", "cancelled", "refunded"],
     default: "pending"
   },
+  mpOrderId: {
+    type: String
+  },
+  checkout_url: {
+    type: String
+  },
   paidAt: {
     type: Date
   },

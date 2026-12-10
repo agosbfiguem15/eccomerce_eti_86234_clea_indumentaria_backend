@@ -2,8 +2,6 @@ import jwt from "jsonwebtoken";
 
 function authenticate(req, res, next) {
   const SECRET = process.env.JWT_SECRET;
-  console.log("Request headers:", req.headers)
-  // const token = req.headers?.authorization?.split(" ")[1]
   const token = req.headers?.authorization
   if (!token) {
     return res.status(401).send({
