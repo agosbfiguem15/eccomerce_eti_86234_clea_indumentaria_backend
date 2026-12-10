@@ -45,13 +45,27 @@ El servidor proporciona una API REST conectada a MongoDB Atlas, con autenticaci�
 
 ## Instalación y ejecución
 
-1. Clonar el repositorio.
-2. Abrir una terminal en la carpeta del proyecto.
-3. Instalar las dependencias mediante `npm install`.
-4. Crear el archivo `.env` con las variables de entorno correspondientes.
-5. Ejecutar `npm run dev` para iniciar el servidor en modo desarrollo.
+1. Clonar el repositorio:
 
-Para iniciar el servidor sin Nodemon, ejecutar `npm start`.
+   `git clone https://github.com/agosbfiguem15/eccomerce_eti_86234_clea_indumentaria_backend.git`
+
+2. Ingresar a la carpeta del proyecto:
+
+   `cd eccomerce_eti_86234_clea_indumentaria_backend`
+
+3. Instalar las dependencias:
+
+   `npm install`
+
+4. Crear el archivo `.env` con las variables de entorno correspondientes.
+
+5. Iniciar el servidor en modo desarrollo:
+
+   `npm run dev`
+
+6. El servidor estará disponible en `http://localhost:3000`.
+
+Para iniciar el servidor sin Nodemon, ejecutar `npm start`
 
 ## Variables de entorno
 

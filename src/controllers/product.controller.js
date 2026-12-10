@@ -155,5 +155,6 @@ async function uploadProductImage(req, res) {
     );
 
     stream.end(file.buffer);
+  
   });
 }
