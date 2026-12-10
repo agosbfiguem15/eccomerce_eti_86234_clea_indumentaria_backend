@@ -6,6 +6,6 @@ const router = Router();
 
 router.get("/orders", authenticate, getOrders);
 router.post("/orders", authenticate, createOrder);
-router.post("/orders/payment/:paymentId", authenticate, verifyPayment);
+router.get("/orders/payment/:id", authenticate, verifyPayment);
 
 export default router;

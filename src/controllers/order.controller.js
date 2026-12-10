@@ -1,7 +1,9 @@
 import Product from "../models/product.model.js";
 import Order from "../models/order.model.js";
 import mongoose from "mongoose";
-import { preference, payment } from "../config/mercadopago.js";
+import axios from "axios";
+
+const MERCADOPAGO_URL = "https://api.mercadopago.com/v1/orders";
 
 export const createOrder = async (req, res) => {
   try {
@@ -79,33 +81,56 @@ export const createOrder = async (req, res) => {
       status: "pending"
     });
 
-    const paymentPreference = await preference.create({
-      body: {
-        items: orderProducts.map((item) => ({
-          id: String(item.product),
-          title: item.name,
-          quantity: item.quantity,
-          unit_price: Number(item.price),
-          currency_id: "ARS"
-        })),
-        external_reference: String(order._id),
-        back_urls: {
-          success: `${process.env.FRONTEND_URL}/payment/success`,
-          failure: `${process.env.FRONTEND_URL}/payment/failure`,
-          pending: `${process.env.FRONTEND_URL}/payment/pending`
+    const orderId = order._id.toString();
+    const token = process.env.MP_ACCESS_TOKEN;
+
+    const body = {
+      type: "online",
+      total_amount: totalChecked.toFixed(2),
+      processing_mode: "manual",
+      external_reference: orderId,
+      payer: {
+        email: req.user.email
+      },
+      items: orderProducts.map((product) => ({
+        title: product.name,
+        quantity: product.quantity,
+        unit_price: Number(product.price).toFixed(2)
+      })),
+      config: {
+        online: {
+          success_url: `${process.env.FRONTEND_URL}/payment/success/${orderId}`,
+          failure_url: `${process.env.FRONTEND_URL}/payment/failure/${orderId}`,
+          pending_url: `${process.env.FRONTEND_URL}/payment/pending/${orderId}`,
+          auto_return: "approved"
         }
       }
+    };
+
+    const mpResponse = await axios.post(MERCADOPAGO_URL, body, {
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "X-Idempotency-Key": orderId
+      }
     });
+
+    order.mpOrderId = mpResponse.data.id;
+    order.checkout_url = mpResponse.data.checkout_url;
+
+    await order.save();
 
     return res.status(201).send({
       success: true,
       message: "Orden creada correctamente",
       order,
-      preferenceId: paymentPreference.id,
-      paymentUrl: paymentPreference.init_point
+      paymentUrl: order.checkout_url
     });
 
   } catch (error) {
+    console.dir(error.response?.data || error.message, {
+      depth: null
+    });
+
     return res.status(500).send({
       success: false,
       message: "Error al procesar la orden",
@@ -114,40 +139,57 @@ export const createOrder = async (req, res) => {
   }
 };
 
-export const verifyPayment = async (req, res) => {
+export const synchronizePayment = async (order) => {
   const session = await mongoose.startSession();
 
   try {
-    const { paymentId } = req.params;
+    const token = process.env.MP_ACCESS_TOKEN;
 
-    const paymentData = await payment.get({
-      id: paymentId
-    });
-
-    const order = await Order.findOne({
-      _id: paymentData.external_reference,
-      user: req.user._id
-    });
-
-    if (!order) {
-      return res.status(404).send({
-        success: false,
-        message: "Orden no encontrada"
-      });
-    }
+    const { data } = await axios.get(
+      `${MERCADOPAGO_URL}/${order.mpOrderId}`,
+      {
+        headers: {
+          Authorization: `Bearer ${token}`
+        }
+      }
+    );
 
     if (
-      Math.round(paymentData.transaction_amount * 100) !==
+      data.external_reference !== String(order._id) ||
+      Math.round(Number(data.total_amount) * 100) !==
       Math.round(order.total * 100) ||
-      paymentData.currency_id !== "ARS"
+      data.currency !== "ARS"
     ) {
-      return res.status(400).send({
-        success: false,
-        message: "El importe o la moneda del pago no coincide"
-      });
+      throw new Error(
+        "Los datos del pago no coinciden con la orden"
+      );
     }
 
-    if (paymentData.status === "approved") {
+    const isApproved =
+      data.status === "processed" &&
+      data.status_detail === "accredited";
+
+    const payments = data.transactions?.payments || [];
+
+    const lastPayment = payments.reduce(
+      (latest, current) =>
+        !latest || current.attempt_number > latest.attempt_number
+          ? current
+          : latest,
+      null
+    );
+
+    const isRejected =
+      !isApproved && lastPayment?.status === "failed";
+
+    if (isApproved) {
+
+      if (
+        Math.round(Number(data.total_paid_amount) * 100) !==
+        Math.round(order.total * 100)
+      ) {
+        throw new Error("El importe pagado no coincide");
+      }
 
       await session.withTransaction(async () => {
 
@@ -155,10 +197,11 @@ export const verifyPayment = async (req, res) => {
           order._id
         ).session(session);
 
+        if (!currentOrder) {
+          throw new Error("Orden no encontrada");
+        }
+
         if (currentOrder.stockDiscounted) {
-          if (currentOrder.paymentId !== String(paymentData.id)) {
-            throw new Error("La orden ya tiene otro pago registrado");
-          }
           return;
         }
 
@@ -176,37 +219,93 @@ export const verifyPayment = async (req, res) => {
           );
 
           if (!updatedProduct) {
-            throw new Error("Stock insuficiente para completar la orden");
+            throw new Error(
+              "Stock insuficiente para completar la orden"
+            );
           }
         }
 
-        currentOrder.paymentId = String(paymentData.id);
         currentOrder.paymentStatus = "approved";
         currentOrder.status = "inprogress";
-        currentOrder.paidAt = new Date(paymentData.date_approved);
+        currentOrder.paidAt = new Date();
         currentOrder.stockDiscounted = true;
 
         await currentOrder.save({ session });
       });
     }
 
-    return res.status(200).send({
-      success: true,
-      paymentId: paymentData.id,
-      status: paymentData.status,
-      statusDetail: paymentData.status_detail,
-      total: paymentData.transaction_amount,
-      orderId: order._id
-    });
+    if (isRejected) {
+      await Order.updateOne(
+        {
+          _id: order._id,
+          stockDiscounted: false,
+          paymentStatus: { $ne: "approved" }
+        },
+        {
+          $set: { paymentStatus: "rejected" }
+        }
+      );
+    }
 
-  } catch (error) {
-    return res.status(500).send({
-      success: false,
-      message: `Error al verificar el pago: ${error}`
-    });
+    return {
+      success: true,
+      status: isApproved
+        ? "approved"
+        : isRejected
+          ? "rejected"
+          : data.status,
+      statusDetail:
+        lastPayment?.status_detail || data.status_detail,
+      total: Number(data.total_amount),
+      orderId: order._id
+    };
 
   } finally {
     await session.endSession();
+  }
+};
+
+export const verifyPayment = async (req, res) => {
+  try {
+    const { id } = req.params;
+
+    if (!mongoose.isValidObjectId(id)) {
+      return res.status(400).send({
+        success: false,
+        message: "ID de orden inválido"
+      });
+    }
+
+    const order = await Order.findOne({
+      _id: id,
+      user: req.user._id
+    });
+
+    if (!order) {
+      return res.status(404).send({
+        success: false,
+        message: "Orden no encontrada"
+      });
+    }
+
+    if (!order.mpOrderId) {
+      return res.status(400).send({
+        success: false,
+        message: "La orden no tiene un ID de Mercado Pago"
+      });
+    }
+
+    const result = await synchronizePayment(order);
+
+    return res.status(200).send(result);
+
+  } catch (error) {
+    console.error(error.response?.data || error.message);
+
+    return res.status(500).send({
+      success: false,
+      message: "Error al verificar el pago"
+    });
   }
 };
 

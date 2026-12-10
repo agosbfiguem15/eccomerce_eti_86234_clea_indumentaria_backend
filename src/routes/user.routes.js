@@ -8,7 +8,7 @@ router.post("/users", createUser)
 router.post("/users/login", login)
 router.get("/users", authenticate, isAdmin, getUsers)
 router.get("/users/:id", authenticate, getUserById)
-router.put("/users/:id", authenticate, isAdmin, updateUser)
+router.put("/users/:id", authenticate, updateUser)
 router.delete("/users/:id", authenticate, isAdmin, deleteUser)
 
 export default router
